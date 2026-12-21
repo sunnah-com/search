@@ -56,16 +56,21 @@ class VectorCheckpoint:
         self.path = path
         self._lock = threading.Lock()
         self._cache = {}
-        self._load()
+        needs_newline = self._load()
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         self._fh = open(path, "a", encoding="utf-8")
+        if needs_newline:
+            self._fh.write("\n")
+            self._fh.flush()
 
     def _load(self):
         if not os.path.exists(self.path):
-            return
+            return False
+        needs_newline = False
         with open(self.path, "r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
+            for raw_line in fh:
+                needs_newline = not raw_line.endswith("\n")
+                line = raw_line.strip()
                 if not line:
                     continue
                 try:
@@ -74,7 +79,9 @@ class VectorCheckpoint:
                     # Tolerate a torn final line from a crash mid-write — every
                     # record above it is intact, so we keep that progress.
                     continue
-                self._cache[rec["k"]] = rec["v"]
+                if isinstance(rec, dict) and "k" in rec and "v" in rec:
+                    self._cache[rec["k"]] = rec["v"]
+        return needs_newline
 
     def get(self, key):
         return self._cache.get(key)
